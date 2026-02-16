@@ -122,7 +122,7 @@ def find_json_object(text: str) -> str | None:
         elif char == "}":
             depth -= 1
             if depth == 0:
-                return text[start : i + 1]
+                return text[start: i + 1]
 
     return None
 
@@ -417,7 +417,7 @@ class SharedMemory:
         ]
 
         for pos in sample_positions:
-            chunk = value[pos : pos + 2000]
+            chunk = value[pos: pos + 2000]
             if any(indicator in chunk for indicator in code_indicators):
                 return True
 
@@ -848,6 +848,9 @@ Keep the same JSON structure but with shorter content values.
         """Execute the LLM node."""
         import time
 
+        total_input_tokens = 0
+        total_output_tokens = 0
+
         if ctx.llm is None:
             return NodeResult(success=False, error="LLM not available")
 
@@ -856,8 +859,8 @@ Keep the same JSON structure but with shorter content values.
             return NodeResult(
                 success=False,
                 error=f"Node '{ctx.node_spec.name}' requires tools but none are available. "
-                f"Declared tools: {ctx.node_spec.tools}. "
-                "Register tools via ToolRegistry before running the agent.",
+                      f"Declared tools: {ctx.node_spec.tools}. "
+                      "Register tools via ToolRegistry before running the agent.",
             )
 
         ctx.runtime.set_node(ctx.node_id)
@@ -958,6 +961,10 @@ Keep the same JSON structure but with shorter content values.
                     max_tokens=ctx.max_tokens,
                 )
 
+            # Accumulate tokens from initial LLM call
+            total_input_tokens += response.input_tokens
+            total_output_tokens += response.output_tokens
+
             # Check for truncation and retry with compaction if needed
             expects_json = (
                 ctx.node_spec.node_type in ("llm_generate", "llm_tool_use")
@@ -1000,6 +1007,10 @@ Keep the same JSON structure but with shorter content values.
                         max_tokens=ctx.max_tokens,
                     )
 
+                # Accumulate tokens from compaction retry
+                total_input_tokens += response.input_tokens
+                total_output_tokens += response.output_tokens
+
             if self._is_truncated(response) and expects_json:
                 logger.warning(
                     f"      ⚠ Response still truncated after "
@@ -1011,14 +1022,9 @@ Keep the same JSON structure but with shorter content values.
                 ctx.node_spec.max_validation_retries if ctx.node_spec.output_model else 0
             )
             validation_attempt = 0
-            total_input_tokens = 0
-            total_output_tokens = 0
             current_messages = messages.copy()
 
             while True:
-                total_input_tokens += response.input_tokens
-                total_output_tokens += response.output_tokens
-
                 # Log the response
                 response_preview = (
                     response.content[:200] if len(response.content) > 200 else response.content
@@ -1088,6 +1094,11 @@ Keep the same JSON structure but with shorter content values.
                                         json_mode=use_json_mode,
                                         max_tokens=ctx.max_tokens,
                                     )
+
+                                # Accumulate tokens from validation retry
+                                total_input_tokens += response.input_tokens
+                                total_output_tokens += response.output_tokens
+
                                 continue  # Retry validation
                             else:
                                 # Max retries exceeded
@@ -1825,7 +1836,7 @@ Respond with ONLY a JSON object:
             response = await ctx.llm.acomplete(
                 messages=[{"role": "user", "content": prompt}],
                 system=ctx.node_spec.system_prompt
-                or "You are a routing agent. Respond with JSON only.",
+                       or "You are a routing agent. Respond with JSON only.",
                 max_tokens=150,
             )
 
